@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class LeaveRequest extends Model
 {
+    use HasFactory;
+
     protected $fillable = [
         'employee_id',
         'leave_type_id',
@@ -37,5 +40,13 @@ class LeaveRequest extends Model
     public function approver(): BelongsTo
     {
         return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    /**
+     * Calculate number of calendar days for this leave.
+     */
+    public function getLeaveDaysAttribute(): int
+    {
+        return $this->from_date->diffInDays($this->to_date) + 1;
     }
 }

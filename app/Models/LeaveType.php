@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class LeaveType extends Model
 {
+    use HasFactory;
+
     protected $fillable = [
         'name',
         'days_allowed',
@@ -14,6 +17,7 @@ class LeaveType extends Model
     ];
 
     protected $casts = [
+        'days_allowed' => 'integer',
         'status' => 'boolean',
     ];
 

@@ -28,9 +28,10 @@ Route::middleware('auth')->group(function () {
             'create',
             'store',
             'show',
+            'edit',
+            'update',
             'destroy',
         ]);
-
 });
 
-require __DIR__.'/auth.php';
+require __DIR__ . '/auth.php';

@@ -2,63 +2,295 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreLeaveRequest;
+use App\Http\Requests\UpdateLeaveRequest;
+use App\Models\Employee;
+use App\Models\LeaveRequest;
+use App\Models\LeaveType;
+use App\Services\LeaveBalanceService;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class LeaveRequestController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
-    {
-        //
+    public function __construct(
+        private LeaveBalanceService $leaveBalanceService
+    ) {
     }
 
     /**
-     * Show the form for creating a new resource.
+     * List leave requests.
+     */
+    public function index(Request $request)
+    {
+        $query = LeaveRequest::with([
+            'employee',
+            'leaveType',
+            'approver',
+        ]);
+
+        // Non-admin users only see their own employee requests.
+        if (!auth()->user()->isAdmin()) {
+            $employee = Employee::where(
+                'email',
+                auth()->user()->email
+            )->first();
+
+            if ($employee) {
+                $query->where('employee_id', $employee->id);
+            } else {
+                $query->whereRaw('1 = 0');
+            }
+        }
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+
+        $leaveRequests = $query
+            ->latest()
+            ->paginate(10)
+            ->withQueryString();
+
+        return view(
+            'leave-requests.index',
+            compact('leaveRequests')
+        );
+    }
+
+    /**
+     * Show application form.
      */
     public function create()
     {
-        //
+        $employees = Employee::where('status', true)
+            ->orderBy('name')
+            ->get();
+
+        $leaveTypes = LeaveType::where('status', true)
+            ->orderBy('name')
+            ->get();
+
+        return view(
+            'leave-requests.create',
+            compact('employees', 'leaveTypes')
+        );
     }
 
     /**
-     * Store a newly created resource in storage.
+     * Store a leave request.
      */
-    public function store(Request $request)
+    public function store(StoreLeaveRequest $request)
     {
-        //
+        $validated = $request->validated();
+
+        $employee = Employee::findOrFail(
+            $validated['employee_id']
+        );
+
+        $leaveType = LeaveType::findOrFail(
+            $validated['leave_type_id']
+        );
+
+        $fromDate = Carbon::parse($validated['from_date']);
+        $toDate = Carbon::parse($validated['to_date']);
+
+        $leaveDays = $fromDate->diffInDays($toDate) + 1;
+
+        /*
+         * Prevent overlapping pending/approved requests.
+         */
+        $hasOverlap = LeaveRequest::where(
+            'employee_id',
+            $employee->id
+        )
+            ->whereIn('status', ['Pending', 'Approved'])
+            ->whereDate('from_date', '<=', $toDate)
+            ->whereDate('to_date', '>=', $fromDate)
+            ->exists();
+
+        if ($hasOverlap) {
+            return back()
+                ->withInput()
+                ->with('error', 'The employee already has a pending or approved leave overlapping these dates.');
+        }
+
+        /*
+         * Check available balance.
+         */
+        $availableDays = $this->leaveBalanceService
+            ->availableDays($employee, $leaveType);
+
+        if ($leaveDays > $availableDays) {
+            return back()
+                ->withInput()
+                ->with(
+                    'error',
+                    "Insufficient leave balance. Available: {$availableDays} day(s)."
+                );
+        }
+
+        LeaveRequest::create([
+            'employee_id' => $employee->id,
+            'leave_type_id' => $leaveType->id,
+            'from_date' => $fromDate,
+            'to_date' => $toDate,
+            'reason' => $validated['reason'],
+            'status' => 'Pending',
+        ]);
+
+        return redirect()
+            ->route('leave-requests.index')
+            ->with(
+                'success',
+                'Leave request submitted successfully.'
+            );
     }
 
     /**
-     * Display the specified resource.
+     * Show leave request.
      */
-    public function show(string $id)
+    public function show(LeaveRequest $leaveRequest)
     {
-        //
+        $leaveRequest->load([
+            'employee.department',
+            'leaveType',
+            'approver',
+        ]);
+
+        return view(
+            'leave-requests.show',
+            compact('leaveRequest')
+        );
     }
 
     /**
-     * Show the form for editing the specified resource.
+     * Edit a pending leave request.
      */
-    public function edit(string $id)
+    public function edit(LeaveRequest $leaveRequest)
     {
-        //
+        if ($leaveRequest->status !== 'Pending') {
+            return redirect()
+                ->route('leave-requests.index')
+                ->with(
+                    'error',
+                    'Only pending leave requests can be edited.'
+                );
+        }
+
+        $employees = Employee::where('status', true)
+            ->orderBy('name')
+            ->get();
+
+        $leaveTypes = LeaveType::where('status', true)
+            ->orderBy('name')
+            ->get();
+
+        return view(
+            'leave-requests.edit',
+            compact(
+                'leaveRequest',
+                'employees',
+                'leaveTypes'
+            )
+        );
     }
 
     /**
-     * Update the specified resource in storage.
+     * Update a pending request.
      */
-    public function update(Request $request, string $id)
-    {
-        //
+    public function update(
+        UpdateLeaveRequest $request,
+        LeaveRequest $leaveRequest
+    ) {
+        if ($leaveRequest->status !== 'Pending') {
+            return redirect()
+                ->route('leave-requests.index')
+                ->with(
+                    'error',
+                    'Only pending leave requests can be edited.'
+                );
+        }
+
+        $validated = $request->validated();
+
+        $fromDate = Carbon::parse($validated['from_date']);
+        $toDate = Carbon::parse($validated['to_date']);
+
+        $hasOverlap = LeaveRequest::where(
+            'employee_id',
+            $leaveRequest->employee_id
+        )
+            ->where('id', '!=', $leaveRequest->id)
+            ->whereIn('status', ['Pending', 'Approved'])
+            ->whereDate('from_date', '<=', $toDate)
+            ->whereDate('to_date', '>=', $fromDate)
+            ->exists();
+
+        if ($hasOverlap) {
+            return back()
+                ->withInput()
+                ->with(
+                    'error',
+                    'The updated dates overlap another leave request.'
+                );
+        }
+
+        $leaveType = $leaveRequest->leaveType;
+
+        $leaveDays = $fromDate->diffInDays($toDate) + 1;
+
+        $availableDays = $this->leaveBalanceService
+            ->availableDays(
+                $leaveRequest->employee,
+                $leaveType
+            );
+
+        if ($leaveDays > $availableDays) {
+            return back()
+                ->withInput()
+                ->with(
+                    'error',
+                    "Insufficient leave balance. Available: {$availableDays} day(s)."
+                );
+        }
+
+        $leaveRequest->update([
+            'from_date' => $fromDate,
+            'to_date' => $toDate,
+            'reason' => $validated['reason'],
+        ]);
+
+        return redirect()
+            ->route('leave-requests.index')
+            ->with(
+                'success',
+                'Leave request updated successfully.'
+            );
     }
 
     /**
-     * Remove the specified resource from storage.
+     * Cancel/delete a pending request.
      */
-    public function destroy(string $id)
+    public function destroy(LeaveRequest $leaveRequest)
     {
-        //
+        if ($leaveRequest->status !== 'Pending') {
+            return redirect()
+                ->route('leave-requests.index')
+                ->with(
+                    'error',
+                    'Only pending leave requests can be cancelled.'
+                );
+        }
+
+        $leaveRequest->delete();
+
+        return redirect()
+            ->route('leave-requests.index')
+            ->with(
+                'success',
+                'Leave request cancelled successfully.'
+            );
     }
 }
