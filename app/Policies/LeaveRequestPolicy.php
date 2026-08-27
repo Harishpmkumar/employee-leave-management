@@ -4,63 +4,81 @@ namespace App\Policies;
 
 use App\Models\LeaveRequest;
 use App\Models\User;
-use Illuminate\Auth\Access\Response;
 
 class LeaveRequestPolicy
 {
     /**
-     * Determine whether the user can view any models.
+     * Determine whether the user can view any leave requests.
      */
     public function viewAny(User $user): bool
     {
-        return false;
+        return $user->isAdmin() || $user->employee()->exists();
     }
 
     /**
-     * Determine whether the user can view the model.
+     * Determine whether the user can view the leave request.
      */
     public function view(User $user, LeaveRequest $leaveRequest): bool
     {
-        return false;
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        return $user->email === $leaveRequest->employee->email;
     }
 
     /**
-     * Determine whether the user can create models.
+     * Determine whether the user can create a leave request.
      */
     public function create(User $user): bool
     {
-        return false;
+        return $user->employee()->exists();
     }
 
     /**
-     * Determine whether the user can update the model.
+     * Determine whether the user can update the leave request.
      */
-    public function update(User $user, LeaveRequest $leaveRequest): bool
-    {
-        return false;
+    public function update(
+        User $user,
+        LeaveRequest $leaveRequest
+    ): bool {
+        if ($leaveRequest->status !== 'Pending') {
+            return false;
+        }
+
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        return $user->email === $leaveRequest->employee->email;
     }
 
     /**
-     * Determine whether the user can delete the model.
+     * Determine whether the user can cancel the leave request.
      */
-    public function delete(User $user, LeaveRequest $leaveRequest): bool
-    {
-        return false;
+    public function delete(
+        User $user,
+        LeaveRequest $leaveRequest
+    ): bool {
+        if ($leaveRequest->status !== 'Pending') {
+            return false;
+        }
+
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        return $user->email === $leaveRequest->employee->email;
     }
 
     /**
-     * Determine whether the user can restore the model.
+     * Determine whether the user can approve/reject.
      */
-    public function restore(User $user, LeaveRequest $leaveRequest): bool
-    {
-        return false;
-    }
-
-    /**
-     * Determine whether the user can permanently delete the model.
-     */
-    public function forceDelete(User $user, LeaveRequest $leaveRequest): bool
-    {
-        return false;
+    public function approve(
+        User $user,
+        LeaveRequest $leaveRequest
+    ): bool {
+        return $user->isAdmin()
+            && $leaveRequest->status === 'Pending';
     }
 }

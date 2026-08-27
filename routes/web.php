@@ -22,16 +22,29 @@ Route::middleware('auth')->group(function () {
             'leave-types' => 'leaveType',
         ]);
 
-    Route::resource('leave-requests', LeaveRequestController::class)
-        ->only([
-            'index',
-            'create',
-            'store',
-            'show',
-            'edit',
-            'update',
-            'destroy',
-        ]);
+    Route::middleware('auth')->group(function () {
+
+        Route::resource('leave-requests', LeaveRequestController::class)
+            ->only([
+                'index',
+                'create',
+                'store',
+                'show',
+                'edit',
+                'update',
+                'destroy',
+            ]);
+
+        Route::post(
+            'leave-requests/{leaveRequest}/approve',
+            [LeaveRequestController::class, 'approve']
+        )->name('leave-requests.approve');
+
+        Route::post(
+            'leave-requests/{leaveRequest}/reject',
+            [LeaveRequestController::class, 'reject']
+        )->name('leave-requests.reject');
+    });
 });
 
 require __DIR__ . '/auth.php';

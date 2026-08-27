@@ -11,13 +11,14 @@ use App\Services\LeaveBalanceService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 
 class LeaveRequestController extends Controller
 {
+    use AuthorizesRequests;
     public function __construct(
         private LeaveBalanceService $leaveBalanceService
-    ) {
-    }
+    ) {}
 
     /**
      * List leave requests.
@@ -292,5 +293,70 @@ class LeaveRequestController extends Controller
                 'success',
                 'Leave request cancelled successfully.'
             );
+    }
+
+    /**
+     * Approve a pending leave request.
+     */
+    public function approve(LeaveRequest $leaveRequest)
+    {
+        $this->authorize('approve', $leaveRequest);
+
+        if ($leaveRequest->status !== 'Pending') {
+            return back()->with(
+                'error',
+                'Only pending leave requests can be approved.'
+            );
+        }
+
+        $availableDays = $this->leaveBalanceService->availableDays(
+            $leaveRequest->employee,
+            $leaveRequest->leaveType
+        );
+
+        if ($leaveRequest->leave_days > $availableDays) {
+            return back()->with(
+                'error',
+                "Cannot approve this request. Available balance: {$availableDays} day(s)."
+            );
+        }
+
+        $leaveRequest->update([
+            'status' => 'Approved',
+            'approved_by' => auth()->id(),
+            'approved_at' => now(),
+        ]);
+
+        return back()->with(
+            'success',
+            'Leave request approved successfully.'
+        );
+    }
+
+
+    /**
+     * Reject a pending leave request.
+     */
+    public function reject(LeaveRequest $leaveRequest)
+    {
+        $this->authorize('approve', $leaveRequest);
+
+        if ($leaveRequest->status !== 'Pending') {
+            return back()->with(
+                'error',
+                'Only pending leave requests can be rejected.'
+            );
+        }
+
+        $leaveRequest->update([
+            'status' => 'Rejected',
+            'approved_by' => auth()->id(),
+            'approved_at' => now(),
+        ]);
+
+        return back()->with(
+            'success',
+            'Leave request rejected successfully.'
+        );
     }
 }
