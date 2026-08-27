@@ -8,15 +8,15 @@ use App\Models\User;
 class LeaveRequestPolicy
 {
     /**
-     * Determine whether the user can view any leave requests.
+     * View leave request listing.
      */
     public function viewAny(User $user): bool
     {
-        return $user->isAdmin() || $user->employee()->exists();
+        return $user->isAdmin() || $user->isEmployee();
     }
 
     /**
-     * Determine whether the user can view the leave request.
+     * View a specific leave request.
      */
     public function view(User $user, LeaveRequest $leaveRequest): bool
     {
@@ -24,24 +24,23 @@ class LeaveRequestPolicy
             return true;
         }
 
-        return $user->email === $leaveRequest->employee->email;
+        return $user->isEmployee()
+            && $user->employee?->id === $leaveRequest->employee_id;
     }
 
     /**
-     * Determine whether the user can create a leave request.
+     * Apply for leave.
      */
     public function create(User $user): bool
     {
-        return $user->employee()->exists();
+        return $user->isAdmin() || $user->isEmployee();
     }
 
     /**
-     * Determine whether the user can update the leave request.
+     * Update a pending leave request.
      */
-    public function update(
-        User $user,
-        LeaveRequest $leaveRequest
-    ): bool {
+    public function update(User $user, LeaveRequest $leaveRequest): bool
+    {
         if ($leaveRequest->status !== 'Pending') {
             return false;
         }
@@ -50,16 +49,15 @@ class LeaveRequestPolicy
             return true;
         }
 
-        return $user->email === $leaveRequest->employee->email;
+        return $user->isEmployee()
+            && $user->employee?->id === $leaveRequest->employee_id;
     }
 
     /**
-     * Determine whether the user can cancel the leave request.
+     * Cancel/delete a pending leave request.
      */
-    public function delete(
-        User $user,
-        LeaveRequest $leaveRequest
-    ): bool {
+    public function delete(User $user, LeaveRequest $leaveRequest): bool
+    {
         if ($leaveRequest->status !== 'Pending') {
             return false;
         }
@@ -68,17 +66,23 @@ class LeaveRequestPolicy
             return true;
         }
 
-        return $user->email === $leaveRequest->employee->email;
+        return $user->isEmployee()
+            && $user->employee?->id === $leaveRequest->employee_id;
     }
 
     /**
-     * Determine whether the user can approve/reject.
+     * Approve a leave request.
      */
-    public function approve(
-        User $user,
-        LeaveRequest $leaveRequest
-    ): bool {
-        return $user->isAdmin()
-            && $leaveRequest->status === 'Pending';
+    public function approve(User $user, LeaveRequest $leaveRequest): bool
+    {
+        return $user->isAdmin();
+    }
+
+    /**
+     * Reject a leave request.
+     */
+    public function reject(User $user, LeaveRequest $leaveRequest): bool
+    {
+        return $user->isAdmin();
     }
 }

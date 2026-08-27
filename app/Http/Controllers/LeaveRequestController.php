@@ -25,6 +25,7 @@ class LeaveRequestController extends Controller
      */
     public function index(Request $request)
     {
+        $this->authorize('viewAny', LeaveRequest::class);
         $query = LeaveRequest::with([
             'employee',
             'leaveType',
@@ -65,9 +66,22 @@ class LeaveRequestController extends Controller
      */
     public function create()
     {
-        $employees = Employee::where('status', true)
-            ->orderBy('name')
-            ->get();
+         $this->authorize('create', LeaveRequest::class);
+        $user = auth()->user();
+
+        if ($user->isAdmin()) {
+            $employees = Employee::where('status', true)
+                ->orderBy('name')
+                ->get();
+        } else {
+            $employee = $user->employee;
+
+            if (!$employee) {
+                abort(403, 'No employee profile is linked to your account.');
+            }
+
+            $employees = collect([$employee]);
+        }
 
         $leaveTypes = LeaveType::where('status', true)
             ->orderBy('name')
@@ -84,11 +98,24 @@ class LeaveRequestController extends Controller
      */
     public function store(StoreLeaveRequest $request)
     {
+         $this->authorize('create', LeaveRequest::class);
         $validated = $request->validated();
 
-        $employee = Employee::findOrFail(
-            $validated['employee_id']
-        );
+        $user = auth()->user();
+
+        if ($user->isAdmin()) {
+            $employee = Employee::findOrFail(
+                $validated['employee_id']
+            );
+        } else {
+            $employee = $user->employee;
+
+            if (!$employee) {
+                abort(403, 'No employee profile is linked to your account.');
+            }
+
+            $validated['employee_id'] = $employee->id;
+        }
 
         $leaveType = LeaveType::findOrFail(
             $validated['leave_type_id']
@@ -154,6 +181,7 @@ class LeaveRequestController extends Controller
      */
     public function show(LeaveRequest $leaveRequest)
     {
+        $this->authorize('view', $leaveRequest);
         $leaveRequest->load([
             'employee.department',
             'leaveType',
@@ -171,6 +199,7 @@ class LeaveRequestController extends Controller
      */
     public function edit(LeaveRequest $leaveRequest)
     {
+        $this->authorize('view', $leaveRequest);
         if ($leaveRequest->status !== 'Pending') {
             return redirect()
                 ->route('leave-requests.index')
@@ -205,6 +234,7 @@ class LeaveRequestController extends Controller
         UpdateLeaveRequest $request,
         LeaveRequest $leaveRequest
     ) {
+        $this->authorize('view', $leaveRequest);
         if ($leaveRequest->status !== 'Pending') {
             return redirect()
                 ->route('leave-requests.index')
@@ -276,6 +306,7 @@ class LeaveRequestController extends Controller
      */
     public function destroy(LeaveRequest $leaveRequest)
     {
+        $this->authorize('view', $leaveRequest);
         if ($leaveRequest->status !== 'Pending') {
             return redirect()
                 ->route('leave-requests.index')
@@ -339,7 +370,7 @@ class LeaveRequestController extends Controller
      */
     public function reject(LeaveRequest $leaveRequest)
     {
-        $this->authorize('approve', $leaveRequest);
+        $this->authorize('reject', $leaveRequest);
 
         if ($leaveRequest->status !== 'Pending') {
             return back()->with(
