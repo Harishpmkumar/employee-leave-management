@@ -2,61 +2,157 @@
 
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmployeeController;
+use App\Http\Controllers\EmployeeDashboardController;
 use App\Http\Controllers\LeaveRequestController;
 use App\Http\Controllers\LeaveTypeController;
-use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\ProfileController;
+use Illuminate\Support\Facades\Route;
+
+use Illuminate\Support\Facades\Auth;
 
 Route::get('/', function () {
-    return view('welcome');
+
+    if (!Auth::check()) {
+        return redirect()->route('login');
+    }
+
+    if (Auth::user()->isAdmin()) {
+        return redirect()->route('dashboard');
+    }
+
+    return redirect()->route('employee.dashboard');
 });
 
 
+Route::middleware(['auth'])->group(function () {
 
-Route::middleware('auth')->group(function () {
+    /*
+    |--------------------------------------------------------------------------
+    | Admin Routes
+    |--------------------------------------------------------------------------
+    */
 
-    Route::get('/dashboard', [DashboardController::class, 'index'])
-        ->name('dashboard');
+    Route::middleware('admin')->group(function () {
 
-    Route::get('/profile', [ProfileController::class, 'edit'])
-        ->name('profile.edit');
+        /*
+        | Dashboard
+        */
 
-    Route::patch('/profile', [ProfileController::class, 'update'])
-        ->name('profile.update');
+        Route::get(
+            '/dashboard',
+            [DashboardController::class, 'index']
+        )->name('dashboard');
 
-    Route::delete('/profile', [ProfileController::class, 'destroy'])
-        ->name('profile.destroy');
 
-    Route::resource('employees', EmployeeController::class);
+        /*
+        | Employees
+        |
+        | Only administrators can manage employees.
+        */
 
-    Route::resource('leave-types', LeaveTypeController::class)
-        ->parameters([
-            'leave-types' => 'leaveType',
+        Route::resource('employees', EmployeeController::class);
+
+
+        /*
+        | Leave Types
+        |
+        | Only administrators can manage leave types.
+        */
+
+        Route::resource('leave-types', LeaveTypeController::class)
+            ->parameters([
+                'leave-types' => 'leaveType',
+            ]);
+    });
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Profile Routes
+    |--------------------------------------------------------------------------
+    */
+
+    Route::get(
+        '/profile',
+        [ProfileController::class, 'edit']
+    )->name('profile.edit');
+
+    Route::patch(
+        '/profile',
+        [ProfileController::class, 'update']
+    )->name('profile.update');
+
+    Route::delete(
+        '/profile',
+        [ProfileController::class, 'destroy']
+    )->name('profile.destroy');
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Leave Request Routes
+    |--------------------------------------------------------------------------
+    |
+    | Both Admin and Employee can access leave requests.
+    | Detailed authorization is handled by LeaveRequestPolicy.
+    |
+    */
+
+    Route::resource('leave-requests', LeaveRequestController::class)
+        ->only([
+            'index',
+            'create',
+            'store',
+            'show',
+            'edit',
+            'update',
+            'destroy',
         ]);
 
-    Route::middleware('auth')->group(function () {
 
-        Route::resource('leave-requests', LeaveRequestController::class)
-            ->only([
-                'index',
-                'create',
-                'store',
-                'show',
-                'edit',
-                'update',
-                'destroy',
-            ]);
+    /*
+    | Approve Leave Request
+    |
+    | Authorization should also be checked inside the controller
+    | using the LeaveRequestPolicy.
+    */
 
-        Route::post(
-            'leave-requests/{leaveRequest}/approve',
-            [LeaveRequestController::class, 'approve']
-        )->name('leave-requests.approve');
+    Route::post(
+        'leave-requests/{leaveRequest}/approve',
+        [LeaveRequestController::class, 'approve']
+    )->name('leave-requests.approve');
 
-        Route::post(
-            'leave-requests/{leaveRequest}/reject',
-            [LeaveRequestController::class, 'reject']
-        )->name('leave-requests.reject');
+
+    /*
+    | Reject Leave Request
+    */
+
+    Route::post(
+        'leave-requests/{leaveRequest}/reject',
+        [LeaveRequestController::class, 'reject']
+    )->name('leave-requests.reject');
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Employee Dashboard
+    |--------------------------------------------------------------------------
+    */
+
+    Route::middleware('employee')->group(function () {
+
+        Route::get(
+            '/employee/dashboard',
+            [EmployeeDashboardController::class, 'index']
+        )->name('employee.dashboard');
     });
 });
+
+
+/*
+|--------------------------------------------------------------------------
+| Authentication Routes
+|--------------------------------------------------------------------------
+*/
 
 require __DIR__ . '/auth.php';

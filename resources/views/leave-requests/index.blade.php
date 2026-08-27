@@ -1,16 +1,27 @@
 @extends('layouts.admin')
 
-@section('title', 'Leave Requests')
+@section('title', auth()->user()->isAdmin() ? 'Leave Requests' : 'My Leave Requests')
 
 @section('content')
 
+    {{-- Page Header --}}
     <div class="d-flex justify-content-between align-items-center mb-4">
 
         <div>
-            <h2 class="fw-bold mb-1">Leave Requests</h2>
+            <h2 class="fw-bold mb-1">
+                @if (auth()->user()->isAdmin())
+                    Leave Requests
+                @else
+                    My Leave Requests
+                @endif
+            </h2>
 
             <p class="text-muted mb-0">
-                Manage employee leave requests
+                @if (auth()->user()->isAdmin())
+                    Manage employee leave requests
+                @else
+                    View and manage your leave requests
+                @endif
             </p>
         </div>
 
@@ -56,7 +67,7 @@
 
                     <div class="col-md-2 d-grid">
 
-                        <button class="btn btn-dark">
+                        <button type="submit" class="btn btn-dark">
                             Filter
                         </button>
 
@@ -84,18 +95,45 @@
 
                         <tr>
 
-                            <th class="px-3">#</th>
-                            <th>Employee</th>
-                            <th>Leave Type</th>
-                            <th>From</th>
-                            <th>To</th>
-                            <th>Days</th>
-                            <th>Status</th>
-                            <th class="text-end px-3">Actions</th>
+                            <th class="px-3">
+                                #
+                            </th>
+
+                            {{-- Employee column only for Admin --}}
+                            @if (auth()->user()->isAdmin())
+                                <th>
+                                    Employee
+                                </th>
+                            @endif
+
+                            <th>
+                                Leave Type
+                            </th>
+
+                            <th>
+                                From
+                            </th>
+
+                            <th>
+                                To
+                            </th>
+
+                            <th>
+                                Days
+                            </th>
+
+                            <th>
+                                Status
+                            </th>
+
+                            <th class="text-end px-3">
+                                Actions
+                            </th>
 
                         </tr>
 
                     </thead>
+
 
                     <tbody>
 
@@ -107,28 +145,50 @@
                                     {{ $leaveRequests->firstItem() + $loop->index }}
                                 </td>
 
-                                <td>
-                                    <strong>
-                                        {{ $leaveRequest->employee->name }}
-                                    </strong>
-                                </td>
 
+                                {{-- Employee --}}
+                                @if (auth()->user()->isAdmin())
+                                    <td>
+
+                                        <strong>
+                                            {{ $leaveRequest->employee->name }}
+                                        </strong>
+
+                                        <br>
+
+                                        <small class="text-muted">
+                                            {{ $leaveRequest->employee->email }}
+                                        </small>
+
+                                    </td>
+                                @endif
+
+
+                                {{-- Leave Type --}}
                                 <td>
                                     {{ $leaveRequest->leaveType->name }}
                                 </td>
 
+
+                                {{-- From --}}
                                 <td>
                                     {{ $leaveRequest->from_date->format('d M Y') }}
                                 </td>
 
+
+                                {{-- To --}}
                                 <td>
                                     {{ $leaveRequest->to_date->format('d M Y') }}
                                 </td>
 
+
+                                {{-- Days --}}
                                 <td>
                                     {{ $leaveRequest->leave_days }}
                                 </td>
 
+
+                                {{-- Status --}}
                                 <td>
 
                                     @if ($leaveRequest->status === 'Pending')
@@ -147,19 +207,26 @@
 
                                 </td>
 
+
+                                {{-- Actions --}}
                                 <td class="text-end px-3">
 
+                                    {{-- View --}}
                                     <a href="{{ route('leave-requests.show', $leaveRequest) }}"
                                         class="btn btn-sm btn-outline-secondary">
                                         View
                                     </a>
 
+
                                     @if ($leaveRequest->status === 'Pending')
+                                        {{-- Edit --}}
                                         <a href="{{ route('leave-requests.edit', $leaveRequest) }}"
                                             class="btn btn-sm btn-outline-primary">
                                             Edit
                                         </a>
 
+
+                                        {{-- Cancel --}}
                                         <form method="POST" action="{{ route('leave-requests.destroy', $leaveRequest) }}"
                                             class="d-inline" onsubmit="return confirm('Cancel this leave request?')">
 
@@ -172,7 +239,10 @@
 
                                         </form>
 
+
+                                        {{-- Admin Actions --}}
                                         @if (auth()->user()->isAdmin())
+                                            {{-- Approve --}}
                                             <form method="POST"
                                                 action="{{ route('leave-requests.approve', $leaveRequest) }}"
                                                 class="d-inline">
@@ -187,6 +257,7 @@
                                             </form>
 
 
+                                            {{-- Reject --}}
                                             <form method="POST"
                                                 action="{{ route('leave-requests.reject', $leaveRequest) }}"
                                                 class="d-inline">
@@ -210,7 +281,7 @@
 
                             <tr>
 
-                                <td colspan="8" class="text-center py-5 text-muted">
+                                <td colspan="{{ auth()->user()->isAdmin() ? 8 : 7 }}" class="text-center py-5 text-muted">
                                     No leave requests found.
                                 </td>
 
@@ -227,6 +298,7 @@
         </div>
 
 
+        {{-- Pagination --}}
         @if ($leaveRequests->hasPages())
             <div class="card-footer bg-white">
 

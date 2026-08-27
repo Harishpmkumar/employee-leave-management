@@ -9,13 +9,13 @@ use App\Models\LeaveRequest;
 use App\Models\LeaveType;
 use App\Services\LeaveBalanceService;
 use Carbon\Carbon;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Http\Request;
 
 class LeaveRequestController extends Controller
 {
     use AuthorizesRequests;
+
     public function __construct(
         private LeaveBalanceService $leaveBalanceService
     ) {}
@@ -26,28 +26,43 @@ class LeaveRequestController extends Controller
     public function index(Request $request)
     {
         $this->authorize('viewAny', LeaveRequest::class);
+
         $query = LeaveRequest::with([
             'employee',
             'leaveType',
             'approver',
         ]);
 
-        // Non-admin users only see their own employee requests.
-        if (!auth()->user()->isAdmin()) {
-            $employee = Employee::where(
-                'email',
-                auth()->user()->email
-            )->first();
+        /*
+         * Admins can see all leave requests.
+         *
+         * Employees can see only their own leave requests.
+         */
+        if (auth()->user()->isEmployee()) {
 
-            if ($employee) {
-                $query->where('employee_id', $employee->id);
-            } else {
-                $query->whereRaw('1 = 0');
+            $employee = auth()->user()->employee;
+
+            if (!$employee) {
+                abort(
+                    403,
+                    'No employee profile is linked to your account.'
+                );
             }
+
+            $query->where(
+                'employee_id',
+                $employee->id
+            );
         }
 
+        /*
+         * Optional status filter.
+         */
         if ($request->filled('status')) {
-            $query->where('status', $request->status);
+            $query->where(
+                'status',
+                $request->status
+            );
         }
 
         $leaveRequests = $query
@@ -66,30 +81,43 @@ class LeaveRequestController extends Controller
      */
     public function create()
     {
-         $this->authorize('create', LeaveRequest::class);
-        $user = auth()->user();
+        $this->authorize(
+            'create',
+            LeaveRequest::class
+        );
 
-        if ($user->isAdmin()) {
-            $employees = Employee::where('status', true)
-                ->orderBy('name')
-                ->get();
-        } else {
-            $employee = $user->employee;
-
-            if (!$employee) {
-                abort(403, 'No employee profile is linked to your account.');
-            }
-
-            $employees = collect([$employee]);
-        }
-
-        $leaveTypes = LeaveType::where('status', true)
+        /*
+         * Active leave types are available
+         * for both admin and employee.
+         */
+        $leaveTypes = LeaveType::where(
+            'status',
+            true
+        )
             ->orderBy('name')
             ->get();
 
+        /*
+         * Only admins need an employee dropdown.
+         */
+        $employees = collect();
+
+        if (auth()->user()->isAdmin()) {
+
+            $employees = Employee::where(
+                'status',
+                true
+            )
+                ->orderBy('name')
+                ->get();
+        }
+
         return view(
             'leave-requests.create',
-            compact('employees', 'leaveTypes')
+            compact(
+                'employees',
+                'leaveTypes'
+            )
         );
     }
 
@@ -98,59 +126,116 @@ class LeaveRequestController extends Controller
      */
     public function store(StoreLeaveRequest $request)
     {
-         $this->authorize('create', LeaveRequest::class);
+        $this->authorize(
+            'create',
+            LeaveRequest::class
+        );
+
         $validated = $request->validated();
 
         $user = auth()->user();
 
+        /*
+         * Admin can create leave for any employee.
+         */
         if ($user->isAdmin()) {
+
             $employee = Employee::findOrFail(
                 $validated['employee_id']
             );
-        } else {
+        }
+
+        /*
+         * Employee can create leave only
+         * for their own employee profile.
+         */ else {
+
             $employee = $user->employee;
 
             if (!$employee) {
-                abort(403, 'No employee profile is linked to your account.');
+                abort(
+                    403,
+                    'No employee profile is linked to your account.'
+                );
             }
 
             $validated['employee_id'] = $employee->id;
         }
 
+        /*
+         * Get leave type.
+         */
         $leaveType = LeaveType::findOrFail(
             $validated['leave_type_id']
         );
 
-        $fromDate = Carbon::parse($validated['from_date']);
-        $toDate = Carbon::parse($validated['to_date']);
+        /*
+         * Parse dates.
+         */
+        $fromDate = Carbon::parse(
+            $validated['from_date']
+        );
 
-        $leaveDays = $fromDate->diffInDays($toDate) + 1;
+        $toDate = Carbon::parse(
+            $validated['to_date']
+        );
 
         /*
-         * Prevent overlapping pending/approved requests.
+         * Calculate number of leave days.
+         *
+         * Example:
+         * 27 Aug -> 27 Aug = 1 day
+         * 27 Aug -> 28 Aug = 2 days
+         */
+        $leaveDays = $fromDate->diffInDays(
+            $toDate
+        ) + 1;
+
+        /*
+         * Prevent overlapping pending/approved
+         * leave requests.
          */
         $hasOverlap = LeaveRequest::where(
             'employee_id',
             $employee->id
         )
-            ->whereIn('status', ['Pending', 'Approved'])
-            ->whereDate('from_date', '<=', $toDate)
-            ->whereDate('to_date', '>=', $fromDate)
+            ->whereIn(
+                'status',
+                ['Pending', 'Approved']
+            )
+            ->whereDate(
+                'from_date',
+                '<=',
+                $toDate
+            )
+            ->whereDate(
+                'to_date',
+                '>=',
+                $fromDate
+            )
             ->exists();
 
         if ($hasOverlap) {
+
             return back()
                 ->withInput()
-                ->with('error', 'The employee already has a pending or approved leave overlapping these dates.');
+                ->with(
+                    'error',
+                    'The employee already has a pending or approved leave overlapping these dates.'
+                );
         }
 
         /*
-         * Check available balance.
+         * Check available leave balance.
          */
         $availableDays = $this->leaveBalanceService
-            ->availableDays($employee, $leaveType);
+            ->availableDays(
+                $employee,
+                $leaveType
+            );
 
         if ($leaveDays > $availableDays) {
+
             return back()
                 ->withInput()
                 ->with(
@@ -159,6 +244,9 @@ class LeaveRequestController extends Controller
                 );
         }
 
+        /*
+         * Create leave request.
+         */
         LeaveRequest::create([
             'employee_id' => $employee->id,
             'leave_type_id' => $leaveType->id,
@@ -179,9 +267,14 @@ class LeaveRequestController extends Controller
     /**
      * Show leave request.
      */
-    public function show(LeaveRequest $leaveRequest)
-    {
-        $this->authorize('view', $leaveRequest);
+    public function show(
+        LeaveRequest $leaveRequest
+    ) {
+        $this->authorize(
+            'view',
+            $leaveRequest
+        );
+
         $leaveRequest->load([
             'employee.department',
             'leaveType',
@@ -197,10 +290,16 @@ class LeaveRequestController extends Controller
     /**
      * Edit a pending leave request.
      */
-    public function edit(LeaveRequest $leaveRequest)
-    {
-        $this->authorize('view', $leaveRequest);
+    public function edit(
+        LeaveRequest $leaveRequest
+    ) {
+        $this->authorize(
+            'update',
+            $leaveRequest
+        );
+
         if ($leaveRequest->status !== 'Pending') {
+
             return redirect()
                 ->route('leave-requests.index')
                 ->with(
@@ -209,13 +308,29 @@ class LeaveRequestController extends Controller
                 );
         }
 
-        $employees = Employee::where('status', true)
+        $leaveTypes = LeaveType::where(
+            'status',
+            true
+        )
             ->orderBy('name')
             ->get();
 
-        $leaveTypes = LeaveType::where('status', true)
-            ->orderBy('name')
-            ->get();
+        /*
+         * Employee dropdown is not required
+         * because employee cannot change the owner
+         * of an existing request.
+         */
+        $employees = collect();
+
+        if (auth()->user()->isAdmin()) {
+
+            $employees = Employee::where(
+                'status',
+                true
+            )
+                ->orderBy('name')
+                ->get();
+        }
 
         return view(
             'leave-requests.edit',
@@ -228,14 +343,19 @@ class LeaveRequestController extends Controller
     }
 
     /**
-     * Update a pending request.
+     * Update a pending leave request.
      */
     public function update(
         UpdateLeaveRequest $request,
         LeaveRequest $leaveRequest
     ) {
-        $this->authorize('view', $leaveRequest);
+        $this->authorize(
+            'update',
+            $leaveRequest
+        );
+
         if ($leaveRequest->status !== 'Pending') {
+
             return redirect()
                 ->route('leave-requests.index')
                 ->with(
@@ -246,20 +366,45 @@ class LeaveRequestController extends Controller
 
         $validated = $request->validated();
 
-        $fromDate = Carbon::parse($validated['from_date']);
-        $toDate = Carbon::parse($validated['to_date']);
+        $fromDate = Carbon::parse(
+            $validated['from_date']
+        );
 
+        $toDate = Carbon::parse(
+            $validated['to_date']
+        );
+
+        /*
+         * Prevent overlap with another
+         * pending/approved request.
+         */
         $hasOverlap = LeaveRequest::where(
             'employee_id',
             $leaveRequest->employee_id
         )
-            ->where('id', '!=', $leaveRequest->id)
-            ->whereIn('status', ['Pending', 'Approved'])
-            ->whereDate('from_date', '<=', $toDate)
-            ->whereDate('to_date', '>=', $fromDate)
+            ->where(
+                'id',
+                '!=',
+                $leaveRequest->id
+            )
+            ->whereIn(
+                'status',
+                ['Pending', 'Approved']
+            )
+            ->whereDate(
+                'from_date',
+                '<=',
+                $toDate
+            )
+            ->whereDate(
+                'to_date',
+                '>=',
+                $fromDate
+            )
             ->exists();
 
         if ($hasOverlap) {
+
             return back()
                 ->withInput()
                 ->with(
@@ -268,10 +413,21 @@ class LeaveRequestController extends Controller
                 );
         }
 
+        /*
+         * Get leave type.
+         */
         $leaveType = $leaveRequest->leaveType;
 
-        $leaveDays = $fromDate->diffInDays($toDate) + 1;
+        /*
+         * Calculate requested leave days.
+         */
+        $leaveDays = $fromDate->diffInDays(
+            $toDate
+        ) + 1;
 
+        /*
+         * Check available balance.
+         */
         $availableDays = $this->leaveBalanceService
             ->availableDays(
                 $leaveRequest->employee,
@@ -279,6 +435,7 @@ class LeaveRequestController extends Controller
             );
 
         if ($leaveDays > $availableDays) {
+
             return back()
                 ->withInput()
                 ->with(
@@ -287,6 +444,9 @@ class LeaveRequestController extends Controller
                 );
         }
 
+        /*
+         * Update request.
+         */
         $leaveRequest->update([
             'from_date' => $fromDate,
             'to_date' => $toDate,
@@ -302,12 +462,18 @@ class LeaveRequestController extends Controller
     }
 
     /**
-     * Cancel/delete a pending request.
+     * Cancel/delete a pending leave request.
      */
-    public function destroy(LeaveRequest $leaveRequest)
-    {
-        $this->authorize('view', $leaveRequest);
+    public function destroy(
+        LeaveRequest $leaveRequest
+    ) {
+        $this->authorize(
+            'delete',
+            $leaveRequest
+        );
+
         if ($leaveRequest->status !== 'Pending') {
+
             return redirect()
                 ->route('leave-requests.index')
                 ->with(
@@ -329,29 +495,46 @@ class LeaveRequestController extends Controller
     /**
      * Approve a pending leave request.
      */
-    public function approve(LeaveRequest $leaveRequest)
-    {
-        $this->authorize('approve', $leaveRequest);
+    public function approve(
+        LeaveRequest $leaveRequest
+    ) {
+        /*
+         * Only authorized users can approve.
+         */
+        $this->authorize(
+            'approve',
+            $leaveRequest
+        );
 
         if ($leaveRequest->status !== 'Pending') {
+
             return back()->with(
                 'error',
                 'Only pending leave requests can be approved.'
             );
         }
 
-        $availableDays = $this->leaveBalanceService->availableDays(
-            $leaveRequest->employee,
-            $leaveRequest->leaveType
-        );
+        /*
+         * Check current leave balance again
+         * before approval.
+         */
+        $availableDays = $this->leaveBalanceService
+            ->availableDays(
+                $leaveRequest->employee,
+                $leaveRequest->leaveType
+            );
 
         if ($leaveRequest->leave_days > $availableDays) {
+
             return back()->with(
                 'error',
                 "Cannot approve this request. Available balance: {$availableDays} day(s)."
             );
         }
 
+        /*
+         * Approve request.
+         */
         $leaveRequest->update([
             'status' => 'Approved',
             'approved_by' => auth()->id(),
@@ -364,21 +547,31 @@ class LeaveRequestController extends Controller
         );
     }
 
-
     /**
      * Reject a pending leave request.
      */
-    public function reject(LeaveRequest $leaveRequest)
-    {
-        $this->authorize('reject', $leaveRequest);
+    public function reject(
+        LeaveRequest $leaveRequest
+    ) {
+        /*
+         * Only authorized users can reject.
+         */
+        $this->authorize(
+            'reject',
+            $leaveRequest
+        );
 
         if ($leaveRequest->status !== 'Pending') {
+
             return back()->with(
                 'error',
                 'Only pending leave requests can be rejected.'
             );
         }
 
+        /*
+         * Reject request.
+         */
         $leaveRequest->update([
             'status' => 'Rejected',
             'approved_by' => auth()->id(),

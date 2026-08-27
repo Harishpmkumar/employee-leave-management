@@ -28,7 +28,36 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->intended(route('dashboard', absolute: false));
+        $user = Auth::user();
+
+        /*
+         * Redirect users based on their role.
+         */
+        if ($user->isAdmin()) {
+
+            return redirect()->intended(
+                route('dashboard', absolute: false)
+            );
+        }
+
+        if ($user->isEmployee()) {
+
+            return redirect()->intended(
+                route('employee.dashboard', absolute: false)
+            );
+        }
+
+        /*
+         * Fallback for users without a recognized role.
+         */
+        Auth::logout();
+
+        return redirect()
+            ->route('login')
+            ->with(
+                'error',
+                'Your account does not have a valid role.'
+            );
     }
 
     /**

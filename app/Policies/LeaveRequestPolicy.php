@@ -8,7 +8,7 @@ use App\Models\User;
 class LeaveRequestPolicy
 {
     /**
-     * View leave request listing.
+     * View leave request list.
      */
     public function viewAny(User $user): bool
     {
@@ -25,11 +25,11 @@ class LeaveRequestPolicy
         }
 
         return $user->isEmployee()
-            && $user->employee?->id === $leaveRequest->employee_id;
+            && $leaveRequest->employee?->user_id === $user->id;
     }
 
     /**
-     * Apply for leave.
+     * Create leave request.
      */
     public function create(User $user): bool
     {
@@ -37,7 +37,7 @@ class LeaveRequestPolicy
     }
 
     /**
-     * Update a pending leave request.
+     * Update leave request.
      */
     public function update(User $user, LeaveRequest $leaveRequest): bool
     {
@@ -50,11 +50,11 @@ class LeaveRequestPolicy
         }
 
         return $user->isEmployee()
-            && $user->employee?->id === $leaveRequest->employee_id;
+            && $leaveRequest->employee?->user_id === $user->id;
     }
 
     /**
-     * Cancel/delete a pending leave request.
+     * Delete/cancel leave request.
      */
     public function delete(User $user, LeaveRequest $leaveRequest): bool
     {
@@ -67,11 +67,11 @@ class LeaveRequestPolicy
         }
 
         return $user->isEmployee()
-            && $user->employee?->id === $leaveRequest->employee_id;
+            && $leaveRequest->employee?->user_id === $user->id;
     }
 
     /**
-     * Approve a leave request.
+     * Approve leave request.
      */
     public function approve(User $user, LeaveRequest $leaveRequest): bool
     {
@@ -79,7 +79,7 @@ class LeaveRequestPolicy
     }
 
     /**
-     * Reject a leave request.
+     * Reject leave request.
      */
     public function reject(User $user, LeaveRequest $leaveRequest): bool
     {

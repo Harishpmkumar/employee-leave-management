@@ -2,16 +2,14 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Employee extends Model
 {
-    use HasFactory;
-
     protected $fillable = [
+        'user_id',
         'department_id',
         'name',
         'email',
@@ -20,10 +18,18 @@ class Employee extends Model
         'status',
     ];
 
-    protected $casts = [
-        'joining_date' => 'date',
-        'status' => 'boolean',
-    ];
+    protected function casts(): array
+    {
+        return [
+            'joining_date' => 'date',
+            'status' => 'boolean',
+        ];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
 
     public function department(): BelongsTo
     {

@@ -15,7 +15,7 @@ class StoreLeaveRequest extends FormRequest
     {
         return [
             'employee_id' => [
-                'required',
+                'nullable',
                 'integer',
                 'exists:employees,id',
             ],
@@ -49,7 +49,7 @@ class StoreLeaveRequest extends FormRequest
     {
         return [
             'to_date.after_or_equal' =>
-                'The end date must be on or after the start date.',
+            'The end date must be on or after the start date.',
         ];
     }
 }

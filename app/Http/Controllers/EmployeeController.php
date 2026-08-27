@@ -7,6 +7,9 @@ use App\Http\Requests\UpdateEmployeeRequest;
 use App\Models\Department;
 use App\Models\Employee;
 use Illuminate\Http\Request;
+use App\Models\User;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\DB;
 
 class EmployeeController extends Controller
 {
@@ -40,7 +43,20 @@ class EmployeeController extends Controller
 
     public function store(StoreEmployeeRequest $request)
     {
-        Employee::create($request->validated());
+        DB::transaction(function () use ($request) {
+
+            $user = User::create([
+                'name' => $request->name,
+                'email' => $request->email,
+                'password' => Hash::make('password'),
+                'role' => 'employee',
+            ]);
+
+            Employee::create([
+                'user_id' => $user->id,
+                ...$request->validated(),
+            ]);
+        });
 
         return redirect()
             ->route('employees.index')
@@ -70,7 +86,17 @@ class EmployeeController extends Controller
         UpdateEmployeeRequest $request,
         Employee $employee
     ) {
-        $employee->update($request->validated());
+        DB::transaction(function () use ($request, $employee) {
+
+            $employee->update($request->validated());
+
+            if ($employee->user) {
+                $employee->user->update([
+                    'name'  => $request->name,
+                    'email' => $request->email,
+                ]);
+            }
+        });
 
         return redirect()
             ->route('employees.index')
@@ -79,6 +105,11 @@ class EmployeeController extends Controller
 
     public function destroy(Employee $employee)
     {
+        if ($employee->leaveRequests()->exists()) {
+            return redirect()
+                ->route('employees.index')
+                ->with('error', 'Cannot delete employee with existing leave requests.');
+        }
         $employee->delete();
 
         return redirect()
